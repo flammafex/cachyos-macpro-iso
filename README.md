@@ -1,6 +1,8 @@
 # CachyOS Mac Pro 6,1 ISO
 
-Custom [CachyOS](https://cachyos.org) ISO for the **Mac Pro 6,1 (Late 2013)** — the infamous "Trash Can" Mac — with full hardware support, GPU firmware, fan control, and macOS Monterey KVM.
+Custom [CachyOS](https://cachyos.org) ISO for the **Mac Pro 6,1 (Late 2013)** — the infamous "Trash Can" Mac — with Mac-focused kernel, GPU firmware, fan control, and macOS Monterey KVM tooling.
+
+**Tested local ISO (19 October 2026; 976 packages, before the updates below):** includes `linux-macpro61` **7.3-1**. A Mac Pro 6,1 (dual D700) booted the live USB and reported `7.3.0-macpro61` from `uname -r`. In this live session, `amdgpu` provided accelerated `radeonsi` OpenGL; one BCM57762 `tg3` Ethernet port (`enp11s0`) connected and passed ping (5/5), while the second port had no carrier. NVMe was detected and advertised TRIM. This image is 2,895,529,984 bytes, down from 3,262,326,784 bytes (366,796,800 bytes, about 11.2% smaller): it excludes the transitive `linux-cachyos` kernel pulled by `virtualbox-guest-utils`, other VM guest package roots, and NVIDIA/Marvell firmware, while retaining Firefox, KDE, Calamares, accessibility/rescue packages, and relevant firmware. That tested image lacked Vulkan RADV and had `macfanctld` fail because its preflight/daemon used legacy `applesmc` interfaces; kernel 7.3 standardized on hwmon. The current profile includes `vulkan-radeon`; local-repo has `macfanctld` **0.6-5** and `macpro61-support` **1-11**, whose sources are ported to 7.3 hwmon and remove the unsafe no-op 60% fan write. On an installed Mac Pro 6,1 with the same kernel and updated fan packages, the service is active and `pwm1_enable=2` (AUTO), with `fan1_min=fan1_input=1327 RPM`. A new ISO is being rebuilt; its boot, Vulkan, fan behavior, and installer have **not** yet been verified. These are local build/test results, **not a published GitHub release**.
 
 ## What You Get
 
@@ -21,22 +23,19 @@ Custom [CachyOS](https://cachyos.org) ISO for the **Mac Pro 6,1 (Late 2013)** �
 
 ### Download the ISO
 
-Download the latest release from [GitHub Releases](https://github.com/flammafex/cachyos-macpro-iso/releases).
+Published images, when available, are on [GitHub Releases](https://github.com/flammafex/cachyos-macpro-iso/releases). Check the release version and checksum; the local Linux 7.3 image described above is not published by this README.
 
 ### Flash to USB
 
 ```bash
-# Reassemble the split files
-`cat cachyos-macpro-2026.09.16-x86_64.iso.part* > cachyos-macpro-2026.09.16-x86_64.iso
-`
-# sha256 of reassembled iso
-# 0695e9ce9781e51136e964e755af4f20fa6dbdcd16be5af8a009cb69a910422a `
+# For split release files only: replace the date with the release you downloaded.
+cat cachyos-macpro-YYYY.MM.DD-x86_64.iso.part* > cachyos-macpro-YYYY.MM.DD-x86_64.iso
 
-# Run to verify
-`sha256sum cachyos-macpro-2026.09.16-x86_64.iso`
+# Verify against that release's published checksum before flashing.
+sha256sum cachyos-macpro-YYYY.MM.DD-x86_64.iso
 
-# Flash to USB
-sudo dd if=cachyos-macpro-2026.09.16-x86_64.iso` of=/dev/sdX bs=4M status=progress && sync
+# Replace /dev/sdX with the whole USB device, never your internal disk.
+sudo dd if=cachyos-macpro-YYYY.MM.DD-x86_64.iso of=/dev/sdX bs=4M status=progress && sync
 
 # Or use balenaEtcher / Rufus (Windows)
 ```
@@ -46,8 +45,8 @@ sudo dd if=cachyos-macpro-2026.09.16-x86_64.iso` of=/dev/sdX bs=4M status=progre
 1. **Power off** the Mac Pro (never reboot — GPU firmware only initializes on cold boot)
 2. Press the power button and **immediately hold the Option key**
 3. Select the USB drive
-4. Choose **"CachyOS (Mac Pro 6,1)"** from the GRUB menu
-5. Desktop loads — double-click the installer icon
+4. Choose **"CachyOS (Mac Pro 6,1)"** from the USB boot menu
+5. Boot the live environment and check `uname -r` before deciding whether to run the installer
 
 ### ⚠️ After Install: Always Power Off
 
@@ -71,6 +70,8 @@ cd cachyos-macpro-iso
 ```
 
 ### Step 2: Build the kernel
+
+This replaces the kernel and headers artifacts in `local-repo/`; save any prior kernel packages you need for rollback **outside** that directory first.
 
 ```bash
 ./scripts/build-kernel.sh /path/to/linux-mac
@@ -105,6 +106,8 @@ sudo pacman-key --lsign-key 882DCFE48E2051D48E2562ABF3B607488DB35A47
 ./scripts/build-iso.sh -v
 ```
 
+The builder uses `archiso/packages_desktop.x86_64`, the versioned packages in `local-repo/`, and writes to `out/desktop/`. Confirm the local repo contains matching `linux-macpro61` kernel and headers packages before building. An older published ISO does not necessarily include the 7.3 kernel.
+
 ## macOS Monterey KVM
 
 The kernel has KVM built-in. See [docs/monterey-kvm.md](docs/monterey-kvm.md) for running macOS Monterey in a VM with ~2-5% CPU overhead.
@@ -113,21 +116,21 @@ The kernel has KVM built-in. See [docs/monterey-kvm.md](docs/monterey-kvm.md) fo
 
 ## Hardware Support
 
+The table distinguishes the previously tested 7.3-1 live ISO from the updated fan packages tested on an installed system. The ISO rebuild containing the updated profile/packages is not yet verified; this is not complete hardware or installer validation.
+
 | Feature | Status | Notes |
 |---------|--------|-------|
-| GPU (D300/D500/D700) | ✅ Working | amdgpu built-in, radeonsi/RADV via Mesa |
-| Display (DP/HDMI) | ✅ Working | Via amdgpu + DC |
-| Vulkan / OpenGL | ✅ Working | Mesa RADV / radeonsi |
-| Ethernet (both ports) | ✅ Working | tg3 + Broadcom PHY built-in |
-| Wi-Fi | ⚠️ Proprietary | `broadcom-wl-dkms` (AUR) |
-| Audio | ✅ Working | Intel HDA + Cirrus CS4208 (`model=macpro6 inv_jack_detect=1`) |
-| USB 3.0 | ✅ Working | xHCI built-in |
-| Thunderbolt 2 | ⚠️ Partial | Works with log spam (GPE16 masked) |
-| NVMe + TRIM | ✅ Working | Built-in; enable `fstrim.timer` |
-| Bluetooth | ✅ Working | Broadcom via btusb |
-| Fan Control | ✅ Working | applesmc + macfanctld |
-| KVM (macOS Monterey) | ✅ Working | ~2-5% CPU overhead |
-| Sleep/Wake | ❌ Disabled | Unreliable on this hardware |
+| Live boot / kernel | ✅ Observed | Mac Pro 6,1; `uname -r` reported `7.3.0-macpro61` |
+| GPU / OpenGL | ✅ Observed | Dual D700; `amdgpu` accelerated `radeonsi` OpenGL reported |
+| Ethernet | ⚠️ Partial | BCM57762 `tg3`, `enp11s0` connected; ping 5/5. Second port had no carrier |
+| NVMe / TRIM | ✅ Observed | NVMe detected; TRIM advertised |
+| Audio devices | ⚠️ Detected only | CS4208 and HDMI audio devices listed; playback not confirmed |
+| Fan sensor / control, old ISO | ⚠️ Partial | `applesmc` sensor reported 791 RPM; `macfanctld` failed with legacy preflight/daemon interfaces after the kernel's 7.3 hwmon change |
+| Fan control, installed system | ✅ Observed | With `macfanctld` 0.6-5 and `macpro61-support` 1-11: active; `pwm1_enable=2` (AUTO), `fan1_min=fan1_input=1327 RPM`. Updated ISO not yet tested |
+| USB 3 controller | ⚠️ Partial | Controller present; tested storage was connected to a 480M port |
+| Wi-Fi | ⚠️ Not tested | BCM4360 `bcma` bridge detected; Wi-Fi connection not confirmed |
+| Vulkan | ❌ Failed on tested ISO | `vulkaninfo` found no driver. `vulkan-radeon` is in the current profile; updated ISO not yet tested |
+| Journal warnings | ⚠️ Known | `apple_gmux` WARN and amdgpu `PLANE` alpha warnings observed |
 
 ## Audio Fix (v2)
 
@@ -148,22 +151,30 @@ The Mac Pro 6,1 uses a **Cirrus Logic CS4208** audio codec behind an Intel C600/
 | `modules-load.d/macpro-sound.conf` | **NEW** — Load Cirrus Logic CS4208 codec module |
 | `local-repo/` | Build scripts to populate with kernel packages |
 | `packages_desktop.x86_64` | Added `macfanctld` and `macpro61-support` |
-| EFI boot entries | Added `03-macpro61.conf` + `04-macpro61-fallback.conf` |
+| EFI boot entries | Live ISO boots through the Mac Pro kernel entry (`03-archiso-linux-macpro61.conf`) |
 | `systemd/system/` | Added `sshd.service`, `macpro-fancontrol.service`, `applesmc_load.service` |
 | `modules-load.d/` | Added `applesmc.conf` |
 | `ufw/applications.d/` | Added SSH UFW rule |
 | Post-install | `macpro-postinstall.sh` — swaps kernel, configures boot, fan control |
 | Installer wrapper | `macpro-installer-launch.sh` — runs Calamares then applies fixes |
-| Calamares storage/boot flow | Plain ext4 `/` plus FAT `/boot`; the package finalizer owns systemd-boot writes |
+| Calamares storage/boot flow | Plain ext4 `/` plus FAT `/boot`; the support package maintains an OpenCore-readable boot entry |
 | `profiledef.sh` | Added new scripts to file_permissions |
 | Build scripts | `scripts/build-kernel.sh`, `build-macfanctld.sh`, `build-support.sh`, `build-calamares.sh`, `setup-local-repo.sh`, `build-iso.sh` |
 
 ## Testing Checklist
 
-- [ ] ISO boots to desktop with Mac Pro kernel (GRUB entry 1)
-- [ ] `applesmc` loaded, fans audible (`sensors | grep applesmc`)
-- [ ] `macfanctld` running (`systemctl status macfanctld`)
-- [ ] GPU detected (`lspci | grep AMD`, `glxinfo | grep renderer`)
+- [x] Previously tested 976-package Linux 7.3-1 ISO live-boots on Mac Pro 6,1 (`uname -r`: `7.3.0-macpro61`)
+- [ ] ISO built with the updated fan packages boots and reports `7.3.0-macpro61` (not yet verified)
+- [x] Dual D700 accelerated OpenGL reported by `radeonsi` (Vulkan not verified)
+- [x] One BCM57762 Ethernet port (`enp11s0`) connected and ping succeeded 5/5 (second port had no carrier)
+- [x] NVMe detected and TRIM advertised
+- [x] Old tested ISO: `applesmc` sensor reported 791 RPM; `macfanctld` failed (legacy interface incompatible with kernel 7.3 hwmon)
+- [x] Installed system with updated fan packages: service active, `pwm1_enable=2` AUTO, `fan1_min=fan1_input=1327 RPM` (revised ISO not yet tested)
+- [x] CS4208 and HDMI audio devices listed (playback not verified)
+- [ ] Rebuilt ISO fan control works with `macfanctld` 0.6-5 and `macpro61-support` 1-11
+- [ ] Vulkan works in rebuilt ISO (`vulkaninfo` failed on the old ISO; `vulkan-radeon` is included in the current profile)
+- [ ] USB 3 storage verified at SuperSpeed (tested storage was on a 480M port)
+- [ ] Wi-Fi connection verified (BCM4360 `bcma` bridge listed only)
 - [ ] SSH accessible from another machine
 - [ ] `reboot` command warns and powers off instead
 - [ ] Calamares installer runs successfully
@@ -171,7 +182,7 @@ The Mac Pro 6,1 uses a **Cirrus Logic CS4208** audio codec behind an Intel C600/
 - [ ] Installed system has macfanctld, no-reboot alias, and a `/boot` ESP
 - [ ] `pacman -Syu` can update from [macpro] repo
 - [ ] Cold boot (poweroff + power on) restores GPU
-- [ ] Audio works (internal speakers + headphone jack)
+- [ ] Audio playback works (internal speakers + headphone jack)
 - [ ] `alsamixer` shows HDA Intel PCH with unmuted controls
 - [ ] Warm reboot produces warning and powers off
 

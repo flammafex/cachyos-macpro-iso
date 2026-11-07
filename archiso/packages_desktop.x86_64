@@ -58,7 +58,6 @@ gptfdisk
 haveged
 hwdetect
 hwinfo
-hyperv
 imwheel
 inetutils
 intel-ucode
@@ -86,8 +85,17 @@ linux-macpro61
 linux-macpro61-headers
 # linux-cachyos-nvidia-open (removed for Mac Pro - uses amdgpu)
 # linux-cachyos-zfs (removed - using macpro61 kernel)
-linux-firmware
-linux-firmware-marvell
+linux-firmware-amd
+linux-firmware-amdgpu
+linux-firmware-atheros
+linux-firmware-broadcom
+linux-firmware-cirrus
+linux-firmware-intel
+linux-firmware-mediatek
+linux-firmware-other
+linux-firmware-radeon
+linux-firmware-realtek
+linux-firmware-ti
 macfanctld
 macpro61-support
 lsb-release
@@ -125,7 +133,6 @@ ntp
 nvme-cli
 occt
 open-iscsi
-open-vm-tools
 opendesktop-fonts
 openssh
 openvpn
@@ -151,7 +158,6 @@ polkit
 polkit-kde-agent
 power-profiles-daemon
 pv
-qemu-guest-agent
 realtime-privileges
 refind
 rp-pppoe
@@ -165,7 +171,6 @@ smartmontools
 smbclient
 sof-firmware
 spectacle
-spice-vdagent
 squashfs-tools
 sudo
 systemd-resolvconf
@@ -182,9 +187,8 @@ usb_modeswitch
 usbmuxd
 usbutils
 vim
-virtualbox-guest-utils
 vpnc
-vulkan-virtio
+vulkan-radeon
 wget
 wireless-regdb
 wireless_tools

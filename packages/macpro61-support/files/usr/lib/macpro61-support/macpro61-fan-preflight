@@ -1,48 +1,70 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ ! -d /sys/module/applesmc ]]; then
-    printf '%s\n' 'macpro61-fan-preflight: applesmc is not loaded' >&2
+# The root override is intended for isolated fixture tests; runtime defaults to
+# the real sysfs tree. This preflight never writes to sysfs.
+sysfs_root=${MACPRO61_SYSFS_ROOT:-/sys}
+
+fail() {
+    printf 'macpro61-fan-preflight: %s\n' "$*" >&2
     exit 1
-fi
+}
+
+[[ -d $sysfs_root/module/applesmc ]] || fail 'applesmc is not loaded'
 
 hwmon=''
-for candidate in /sys/class/hwmon/hwmon*/device/name; do
-    [[ -r $candidate ]] || continue
-    [[ $(<"$candidate") == applesmc ]] || continue
-    [[ -z $hwmon ]] || {
-        printf '%s\n' 'macpro61-fan-preflight: multiple applesmc hwmon devices found' >&2
-        exit 1
-    }
-    hwmon=$(realpath -- "${candidate%/name}")
-done
-
-if [[ -z $hwmon ]]; then
-    printf '%s\n' 'macpro61-fan-preflight: no applesmc hwmon device found' >&2
-    exit 1
-fi
-
-for control in temp1_input fan1_min fan1_manual; do
-    if [[ $control == temp1_input ]]; then
-        [[ -f $hwmon/$control && -r $hwmon/$control ]] || {
-            printf 'macpro61-fan-preflight: %s is not readable\n' "$hwmon/$control" >&2
-            exit 1
-        }
+layout=''
+layout_usable() {
+    local dir=$1 mode=$2
+    local mode1 mode2
+    if [[ $mode == new ]]; then
+        mode1=pwm1_enable
+        mode2=pwm2_enable
     else
-        [[ -f $hwmon/$control && -w $hwmon/$control ]] || {
-            printf 'macpro61-fan-preflight: %s is not writable\n' "$hwmon/$control" >&2
-            exit 1
-        }
+        mode1=fan1_manual
+        mode2=fan2_manual
     fi
+
+    [[ -f $dir/temp1_input && -r $dir/temp1_input &&
+       -f $dir/fan1_min && -w $dir/fan1_min &&
+       -f $dir/$mode1 && -w $dir/$mode1 ]] || return 1
+
+    # A second fan is exposed if either of its expected control files exists.
+    if [[ -e $dir/fan2_min || -e $dir/$mode2 ]]; then
+        [[ -f $dir/fan2_min && -w $dir/fan2_min &&
+           -f $dir/$mode2 && -w $dir/$mode2 ]] || return 1
+    fi
+}
+
+shopt -s nullglob
+for candidate in "$sysfs_root"/class/hwmon/hwmon*; do
+    [[ -d $candidate ]] || continue
+    class_match=false
+    device_match=false
+    [[ -r $candidate/name && $(<"$candidate/name") == applesmc ]] && class_match=true
+    [[ -r $candidate/device/name && $(<"$candidate/device/name") == applesmc ]] && device_match=true
+    [[ $class_match == true || $device_match == true ]] || continue
+
+    [[ -z $hwmon ]] || fail 'multiple applesmc hwmon devices found'
+
+    # Prefer the standard hwmon controls when complete. Older kernels can
+    # report applesmc in hwmonN/name while exposing controls under device/.
+    if [[ $class_match == true ]] && layout_usable "$candidate" new; then
+        candidate_layout=new
+        candidate_path=$candidate
+    elif [[ $device_match == true ]] && layout_usable "$candidate/device" legacy; then
+        candidate_layout=legacy
+        candidate_path=$candidate/device
+    else
+        fail "applesmc hwmon device has no complete compatible control layout: $candidate"
+    fi
+
+    candidate_path=$(realpath -- "$candidate_path")
+    hwmon=$candidate_path
+    layout=$candidate_layout
 done
+shopt -u nullglob
 
-if [[ -e $hwmon/fan2_min ]]; then
-    for control in fan2_min fan2_manual; do
-        [[ -f $hwmon/$control && -w $hwmon/$control ]] || {
-            printf 'macpro61-fan-preflight: %s is not writable\n' "$hwmon/$control" >&2
-            exit 1
-        }
-    done
-fi
+[[ -n $hwmon ]] || fail 'no applesmc hwmon device found'
 
-exit 0
+printf 'macpro61-fan-preflight: selected %s applesmc layout at %s\n' "$layout" "$hwmon"

@@ -60,8 +60,27 @@ macfanctld 0.6-5, and Calamares 3.4.2-13.1. This stages packages for a build;
 it neither installs the new support package on the host nor updates an
 existing ISO. Preserve existing images outside `out/desktop/` before running
 `./scripts/build-iso.sh -c` from an interactive terminal with sudo available.
-The latest candidate ISO still needs rebuilding, live boot testing, and
-installer validation.
+The candidate was rebuilt successfully on 7 November; live boot testing and
+installer validation remain outstanding.
+
+### 7 November candidate artifact
+
+- File: `out/desktop/cachyos-macpro-2026.11.07-x86_64.iso`
+- Size: 2,944,995,328 bytes.
+- SHA-256: `83c604b108977ea14fb027f04c9239ce1d3189fbba9f260b0c9a4627ef38855e`
+- Checksum verification passed. The generated package list reports kernel
+  and headers 7.3-2, support 1-12, fan daemon 0.6-5, and
+  `vulkan-radeon` 3:26.2.6-1. That Mesa package is newer than the installed
+  system's tested 26.2.4; live graphics validation is still required.
+- Static inspection confirmed the embedded Mac Pro kernel/initramfs boot
+  entry and package database versions. All three embedded support helpers
+  matched the source payloads byte-for-byte. The legacy audio override is
+  still present; see Audio support below. These checks do not validate its
+  runtime effect.
+- The image is unsigned and has not been published. Sign it with the
+  intended release key before treating it as an authenticated release.
+- A successful build/checksum does not establish live boot or installer
+  correctness. No new hardware test result is claimed here.
 
 ## What You Get
 

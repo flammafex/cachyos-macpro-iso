@@ -219,13 +219,14 @@ validate_rollback_checksum() {
 }
 
 install_rollback_archive() {
-    local source=$1 destination temporary checksum_temporary digest name
+    local source=$1 destination temporary checksum_temporary digest name rollback_dir
+    rollback_dir=$(rollback_directory)
     name=${source##*/}
     [[ $name == linux-macpro61-*.pkg.tar.* ]] || die "invalid linux-macpro61 archive name: $name"
-    mkdir -p -- "$ROLLBACK_DIR" || die "cannot create $ROLLBACK_DIR"
-    destination="$ROLLBACK_DIR/$name"
-    temporary=$(mktemp "$ROLLBACK_DIR/.archive.XXXXXX") || die 'cannot create rollback temporary file'
-    checksum_temporary=$(mktemp "$ROLLBACK_DIR/.sha256.XXXXXX") || {
+    mkdir -p -- "$rollback_dir" || die "cannot create $rollback_dir"
+    destination="$rollback_dir/$name"
+    temporary=$(mktemp "$rollback_dir/.archive.XXXXXX") || die 'cannot create rollback temporary file'
+    checksum_temporary=$(mktemp "$rollback_dir/.sha256.XXXXXX") || {
         rm -f -- "$temporary"
         die 'cannot create rollback checksum temporary file'
     }
@@ -252,12 +253,22 @@ install_rollback_archive() {
     }
 }
 
+package_cache_dir() {
+    printf '%s\n' /var/cache/pacman/pkg
+}
+
+rollback_directory() {
+    printf '%s\n' "$ROLLBACK_DIR"
+}
+
 preserve_rollback() {
-    local installed_version metadata candidate candidate_name selected=''
+    local installed_version metadata candidate candidate_name selected='' cache_dir rollback_dir
     installed_version=$(package_version) || die 'linux-macpro61 is not installed or its version is unavailable'
+    cache_dir=$(package_cache_dir)
+    rollback_dir=$(rollback_directory)
 
     shopt -s nullglob
-    local archives=(/var/cache/pacman/pkg/linux-macpro61-*.pkg.tar.*)
+    local archives=("$cache_dir"/linux-macpro61-*.pkg.tar.*)
     shopt -u nullglob
     local -a matching_cache=()
     for candidate in "${archives[@]}"; do
@@ -277,16 +288,21 @@ preserve_rollback() {
     fi
 
     local -a seeded=()
-    if [[ -d $ROLLBACK_DIR ]]; then
+    if [[ -d $rollback_dir ]]; then
         shopt -s nullglob
-        for candidate in "$ROLLBACK_DIR"/linux-macpro61-*.pkg.tar.*; do
+        for candidate in "$rollback_dir"/linux-macpro61-*.pkg.tar.*; do
             [[ -f $candidate && $candidate != *.sha256 ]] || continue
+            metadata=$(package_metadata "$candidate") || continue
+            [[ $(printf '%s\n' "$metadata" | metadata_value Name) == linux-macpro61 ]] || continue
+            [[ $(printf '%s\n' "$metadata" | metadata_value Version) == "$installed_version" ]] || continue
+            candidate_name=$(printf '%s\n' "$metadata" | metadata_value Architecture) || continue
+            [[ $candidate_name == x86_64 ]] || continue
             seeded+=("$candidate")
         done
         shopt -u nullglob
     fi
-    (( ${#seeded[@]} > 0 )) || die "no validated linux-macpro61-$installed_version archive is available in /var/cache/pacman/pkg or $ROLLBACK_DIR"
-    (( ${#seeded[@]} == 1 )) || die "multiple seeded linux-macpro61 rollback archives are ambiguous in $ROLLBACK_DIR"
+    (( ${#seeded[@]} > 0 )) || die "no validated linux-macpro61-$installed_version archive is available in $cache_dir or $rollback_dir"
+    (( ${#seeded[@]} == 1 )) || die "multiple seeded linux-macpro61 rollback archives are ambiguous in $rollback_dir"
 
     selected=${seeded[0]}
     validate_rollback_checksum "$selected"

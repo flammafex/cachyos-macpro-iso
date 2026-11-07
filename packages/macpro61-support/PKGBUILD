@@ -1,6 +1,6 @@
 pkgname=macpro61-support
 pkgver=1
-pkgrel=11
+pkgrel=12
 pkgdesc='Durable Mac Pro 6,1 boot, fan, GPU, and hardware policy'
 arch=('x86_64')
 license=('GPL')

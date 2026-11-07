@@ -56,6 +56,7 @@ required_inputs=(
     config
     0001-bore.patch
     0002-macpro61-amdgpu-si-dpm-performance.patch
+    0003-al-sa-hda-cs420x-fix-MacPro61-jack-detect.patch
 )
 missing_inputs=()
 for input in "${required_inputs[@]}"; do

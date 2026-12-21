@@ -49,17 +49,35 @@ if [[ ! -d "$PACKAGING_DIR" ]]; then
     exit 1
 fi
 
-# These are the local packaging inputs used by the authoritative PKGBUILD and
-# by this script.  Check all of them before creating the isolated build tree.
-required_inputs=(
-    PKGBUILD
-    config
-    0001-bore.patch
-    0002-macpro61-amdgpu-si-dpm-performance.patch
-    0003-al-sa-hda-cs420x-fix-MacPro61-jack-detect.patch
-)
+# Read makepkg's evaluated metadata so the input list follows the recipe.
+# This does not build or fetch the kernel.
+echo ">>> Validating authoritative PKGBUILD..."
+if ! srcinfo=$(cd "$PACKAGING_DIR" && makepkg --printsrcinfo); then
+    echo "ERROR: makepkg could not validate $PACKAGING_DIR/PKGBUILD." >&2
+    echo "Check the authoritative checkout and its PKGBUILD metadata." >&2
+    exit 1
+fi
+
+required_inputs=(PKGBUILD)
+source_pattern='^[[:blank:]]*source(_x86_64)?[[:blank:]]+=[[:blank:]]+(.*)$'
+while IFS= read -r line; do
+    [[ $line =~ $source_pattern ]] || continue
+    entry=${BASH_REMATCH[2]}
+    # makepkg fetches remote sources, including filename::URL aliases.
+    [[ $entry == *://* || $entry == *lp:* ]] && continue
+    if [[ $entry == *::* ]]; then
+        required_inputs+=("${entry%%::*}")
+    else
+        required_inputs+=("${entry##*/}")
+    fi
+done <<< "$srcinfo"
+
 missing_inputs=()
 for input in "${required_inputs[@]}"; do
+    if [[ -z $input || $input == /* || /$input/ == */../* ]]; then
+        printf 'ERROR: Invalid local source path in PKGBUILD: %s\n' "$input" >&2
+        exit 1
+    fi
     if [[ ! -f "$PACKAGING_DIR/$input" || ! -r "$PACKAGING_DIR/$input" ]]; then
         missing_inputs+=("$PACKAGING_DIR/$input")
     fi
@@ -67,14 +85,6 @@ done
 if (( ${#missing_inputs[@]} > 0 )); then
     echo "ERROR: Required linux-mac packaging input(s) are missing or unreadable:" >&2
     printf '  %s\n' "${missing_inputs[@]}" >&2
-    exit 1
-fi
-
-# This validates package metadata only; it does not build or fetch the kernel.
-echo ">>> Validating authoritative PKGBUILD..."
-if ! (cd "$PACKAGING_DIR" && makepkg --printsrcinfo >/dev/null); then
-    echo "ERROR: makepkg could not validate $PACKAGING_DIR/PKGBUILD." >&2
-    echo "Check the authoritative checkout and its PKGBUILD metadata." >&2
     exit 1
 fi
 
@@ -93,9 +103,7 @@ echo "Output: $LOCAL_REPO"
 echo "Build directory: $BUILD_DIR"
 echo ""
 
-for input in "${required_inputs[@]}"; do
-    cp -- "$PACKAGING_DIR/$input" "$BUILD_DIR/"
-done
+(cd "$PACKAGING_DIR" && cp --parents -- "${required_inputs[@]}" "$BUILD_DIR/")
 
 # Do not allow package files copied from a source checkout to be mistaken for
 # output from this build.

@@ -18,24 +18,39 @@ fail() {
     exit 1
 }
 
+valid_source() {
+    local dir=$1
+    [[ -f "$dir/PKGBUILD" ]] &&
+    grep -qx 'pkgname=cachyos-calamares-next' "$dir/PKGBUILD" &&
+    grep -qx 'pkgver=3.4.2' "$dir/PKGBUILD" &&
+    grep -Fqx 'pkgrel=13.3' "$dir/PKGBUILD" &&
+    grep -Fqx "$PINNED_SOURCE" "$dir/PKGBUILD" &&
+    grep -Fqx '        -DWITH_CACHYOS_INSTALLER=ON \' "$dir/PKGBUILD" &&
+    awk '
+        /^depends=\($/ { array = "runtime" }
+        /^makedepends=\($/ { array = "build" }
+        /^\)/ { array = "" }
+        /^[[:blank:]]+cachyos-installer-libs[[:blank:]]*$/ { found[array] = 1 }
+        END { exit !(found["runtime"] && found["build"]) }
+    ' "$dir/PKGBUILD" &&
+    { [[ ! -e "$dir/.SRCINFO" && ! -L "$dir/.SRCINFO" ]] ||
+      { grep -Eq '^[[:blank:]]+pkgrel = 13\.3$' "$dir/.SRCINFO" &&
+        grep -Eq "^[[:blank:]]+source = calamares::git[+].+#commit=$CALAMARES_COMMIT$" "$dir/.SRCINFO" &&
+        grep -Eq '^[[:blank:]]+depends = cachyos-installer-libs$' "$dir/.SRCINFO" &&
+        grep -Eq '^[[:blank:]]+makedepends = cachyos-installer-libs$' "$dir/.SRCINFO"; }; }
+}
+
 command -v git >/dev/null 2>&1 ||
     fail "git is required"
 
-if [[ -e "$SOURCE_DIR" ]]; then
-    if [[ -f "$SOURCE_DIR/PKGBUILD" ]] &&
-       grep -qx 'pkgname=cachyos-calamares-next' "$SOURCE_DIR/PKGBUILD" &&
-       grep -qx 'pkgver=3.4.2' "$SOURCE_DIR/PKGBUILD" &&
-       grep -Fqx 'pkgrel=13.2' "$SOURCE_DIR/PKGBUILD" &&
-       grep -Fqx "$PINNED_SOURCE" "$SOURCE_DIR/PKGBUILD" &&
-       { [[ ! -e "$SOURCE_DIR/.SRCINFO" ]] ||
-         { grep -Eq '^[[:blank:]]+pkgrel = 13\.2$' "$SOURCE_DIR/.SRCINFO" &&
-           grep -Eq "^[[:blank:]]+source = calamares::git[+].+#commit=$CALAMARES_COMMIT$" "$SOURCE_DIR/.SRCINFO"; }; }; then
+if [[ -e "$SOURCE_DIR" || -L "$SOURCE_DIR" ]]; then
+    if valid_source "$SOURCE_DIR"; then
         echo "Calamares source already reconstructed:"
         echo "  $SOURCE_DIR"
         exit 0
     fi
 
-    fail "refusing to overwrite existing path: $SOURCE_DIR"
+    fail "refusing to overwrite existing path: $SOURCE_DIR (use a new CALAMARES_SOURCE_DIR for 13.3)"
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/cachyos-calamares-source.XXXXXX")
@@ -53,42 +68,44 @@ git -C "$tmp/CachyOS-PKGBUILDS" sparse-checkout init --cone
 git -C "$tmp/CachyOS-PKGBUILDS" sparse-checkout set "$UPSTREAM_SUBDIR"
 git -C "$tmp/CachyOS-PKGBUILDS" checkout "$UPSTREAM_COMMIT"
 
-mkdir -p "$(dirname "$SOURCE_DIR")"
-cp -a \
-    "$tmp/CachyOS-PKGBUILDS/$UPSTREAM_SUBDIR" \
-    "$SOURCE_DIR"
+packaging_dir="$tmp/CachyOS-PKGBUILDS/$UPSTREAM_SUBDIR"
 
-grep -qx 'pkgrel=13' "$SOURCE_DIR/PKGBUILD" ||
+grep -qx 'pkgrel=13' "$packaging_dir/PKGBUILD" ||
     fail "unexpected upstream pkgrel"
-grep -Fqx "$BRANCH_SOURCE" "$SOURCE_DIR/PKGBUILD" ||
+grep -Fqx "$BRANCH_SOURCE" "$packaging_dir/PKGBUILD" ||
     fail "unexpected upstream Calamares source"
 
 sed -i \
-    -e 's/^pkgrel=13$/pkgrel=13.2/' \
+    -e 's/^pkgrel=13$/pkgrel=13.3/' \
     -e "s/^\(source=(calamares::\"git+\${url}\.git\)#branch=cachyos-dev\")$/\1#commit=$CALAMARES_COMMIT\")/" \
-    "$SOURCE_DIR/PKGBUILD"
+    -e '/^depends=($/a\  cachyos-installer-libs' \
+    -e '/^makedepends=($/a\  cachyos-installer-libs' \
+    -e '/^        -DWITH_QT6=ON \\$/a\        -DWITH_CACHYOS_INSTALLER=ON \\' \
+    "$packaging_dir/PKGBUILD"
 
-if [[ -f "$SOURCE_DIR/.SRCINFO" ]]; then
+if [[ -f "$packaging_dir/.SRCINFO" ]]; then
     sed -i \
-        -e 's/^\tpkgrel = 13$/\tpkgrel = 13.2/' \
+        -e 's/^\tpkgrel = 13$/\tpkgrel = 13.3/' \
         -e "s/^\([[:blank:]]\+source = calamares::git+.\+\)#branch=cachyos-dev$/\1#commit=$CALAMARES_COMMIT/" \
-        "$SOURCE_DIR/.SRCINFO"
-    grep -Eq '^[[:blank:]]+pkgrel = 13\.2$' "$SOURCE_DIR/.SRCINFO" ||
-        fail "failed to apply local pkgrel in .SRCINFO"
-    grep -Eq "^[[:blank:]]+source = calamares::git[+].+#commit=$CALAMARES_COMMIT$" "$SOURCE_DIR/.SRCINFO" ||
-        fail "failed to pin Calamares source in .SRCINFO"
+        -e '/^\tdepends = boost-libs$/i\	depends = cachyos-installer-libs' \
+        -e '/^\tmakedepends = boost$/i\	makedepends = cachyos-installer-libs' \
+        "$packaging_dir/.SRCINFO"
 fi
 
-grep -Fqx 'pkgrel=13.2' "$SOURCE_DIR/PKGBUILD" ||
-    fail "failed to apply local pkgrel"
-grep -Fqx "$PINNED_SOURCE" "$SOURCE_DIR/PKGBUILD" ||
-    fail "failed to pin Calamares source in PKGBUILD"
+valid_source "$packaging_dir" ||
+    fail "failed to apply local release, source pin, installer dependencies, or CMake option"
+
+mkdir -p -- "$(dirname "$SOURCE_DIR")"
+mkdir -- "$SOURCE_DIR" || fail "refusing to overwrite existing path: $SOURCE_DIR"
+cp -a -- "$packaging_dir"/. "$SOURCE_DIR"/
 
 echo ">>> Reconstructed:"
 echo "    $SOURCE_DIR"
 echo
 echo "Local modifications:"
-echo "    pkgrel 13 -> 13.2"
+echo "    pkgrel 13 -> 13.3"
+echo "    cachyos-installer-libs required at build time and runtime"
+echo "    WITH_CACHYOS_INSTALLER=ON"
 echo "    Calamares source pinned to $CALAMARES_COMMIT"
 echo
 echo "Now run:"

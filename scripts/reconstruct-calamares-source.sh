@@ -9,6 +9,9 @@ SOURCE_DIR="${CALAMARES_SOURCE_DIR:-$PROJECT_DIR/../cachyos-calamares-next}"
 UPSTREAM_REPO="https://github.com/CachyOS/CachyOS-PKGBUILDS.git"
 UPSTREAM_COMMIT="8b4efe0e7d8191db4ef02d9fb864e86aad32e93e"
 UPSTREAM_SUBDIR="cachyos-calamares"
+CALAMARES_COMMIT="d3d8a9a3931b93c963463b3aa23fc0fd10ed81af"
+BRANCH_SOURCE='source=(calamares::"git+${url}.git#branch=cachyos-dev")'
+PINNED_SOURCE="${BRANCH_SOURCE/\#branch=cachyos-dev/#commit=$CALAMARES_COMMIT}"
 
 fail() {
     printf 'ERROR: %s\n' "$*" >&2
@@ -22,7 +25,11 @@ if [[ -e "$SOURCE_DIR" ]]; then
     if [[ -f "$SOURCE_DIR/PKGBUILD" ]] &&
        grep -qx 'pkgname=cachyos-calamares-next' "$SOURCE_DIR/PKGBUILD" &&
        grep -qx 'pkgver=3.4.2' "$SOURCE_DIR/PKGBUILD" &&
-       grep -qx 'pkgrel=13.1' "$SOURCE_DIR/PKGBUILD"; then
+       grep -Fqx 'pkgrel=13.2' "$SOURCE_DIR/PKGBUILD" &&
+       grep -Fqx "$PINNED_SOURCE" "$SOURCE_DIR/PKGBUILD" &&
+       { [[ ! -e "$SOURCE_DIR/.SRCINFO" ]] ||
+         { grep -Eq '^[[:blank:]]+pkgrel = 13\.2$' "$SOURCE_DIR/.SRCINFO" &&
+           grep -Eq "^[[:blank:]]+source = calamares::git[+].+#commit=$CALAMARES_COMMIT$" "$SOURCE_DIR/.SRCINFO"; }; }; then
         echo "Calamares source already reconstructed:"
         echo "  $SOURCE_DIR"
         exit 0
@@ -53,25 +60,36 @@ cp -a \
 
 grep -qx 'pkgrel=13' "$SOURCE_DIR/PKGBUILD" ||
     fail "unexpected upstream pkgrel"
+grep -Fqx "$BRANCH_SOURCE" "$SOURCE_DIR/PKGBUILD" ||
+    fail "unexpected upstream Calamares source"
 
 sed -i \
-    's/^pkgrel=13$/pkgrel=13.1/' \
+    -e 's/^pkgrel=13$/pkgrel=13.2/' \
+    -e "s/^\(source=(calamares::\"git+\${url}\.git\)#branch=cachyos-dev\")$/\1#commit=$CALAMARES_COMMIT\")/" \
     "$SOURCE_DIR/PKGBUILD"
 
 if [[ -f "$SOURCE_DIR/.SRCINFO" ]]; then
     sed -i \
-        's/^\tpkgrel = 13$/\tpkgrel = 13.1/' \
+        -e 's/^\tpkgrel = 13$/\tpkgrel = 13.2/' \
+        -e "s/^\([[:blank:]]\+source = calamares::git+.\+\)#branch=cachyos-dev$/\1#commit=$CALAMARES_COMMIT/" \
         "$SOURCE_DIR/.SRCINFO"
+    grep -Eq '^[[:blank:]]+pkgrel = 13\.2$' "$SOURCE_DIR/.SRCINFO" ||
+        fail "failed to apply local pkgrel in .SRCINFO"
+    grep -Eq "^[[:blank:]]+source = calamares::git[+].+#commit=$CALAMARES_COMMIT$" "$SOURCE_DIR/.SRCINFO" ||
+        fail "failed to pin Calamares source in .SRCINFO"
 fi
 
-grep -qx 'pkgrel=13.1' "$SOURCE_DIR/PKGBUILD" ||
+grep -Fqx 'pkgrel=13.2' "$SOURCE_DIR/PKGBUILD" ||
     fail "failed to apply local pkgrel"
+grep -Fqx "$PINNED_SOURCE" "$SOURCE_DIR/PKGBUILD" ||
+    fail "failed to pin Calamares source in PKGBUILD"
 
 echo ">>> Reconstructed:"
 echo "    $SOURCE_DIR"
 echo
-echo "Local modification:"
-echo "    pkgrel 13 -> 13.1"
+echo "Local modifications:"
+echo "    pkgrel 13 -> 13.2"
+echo "    Calamares source pinned to $CALAMARES_COMMIT"
 echo
 echo "Now run:"
 echo "    ./scripts/build-calamares.sh"

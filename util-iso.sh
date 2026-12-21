@@ -437,18 +437,18 @@ run_build() {
     modify_mkarchiso "$_mkarchiso"
 
     local _output_dir="$outFolder/$_profile" _iso_candidate _iso_stem
-    local _mkarchiso_status
+    local _mkarchiso_status _pending_output
     local -a _preexisting_iso_artifacts=()
     mkdir -p -- "$_output_dir"
     shopt -s nullglob
-    for _iso_candidate in "$_output_dir"/*.iso; do
-        [[ -f "$_iso_candidate" ]] && _preexisting_iso_artifacts+=("$_iso_candidate")
-    done
+    _preexisting_iso_artifacts=("$_output_dir"/*.iso)
     shopt -u nullglob
     if (( ${#_preexisting_iso_artifacts[@]} != 0 )); then
         die "Refusing to reuse preexisting ISO artifact in [%s]: [%s]" \
             "$_output_dir" "${_preexisting_iso_artifacts[*]}"
     fi
+    _pending_output=$(mktemp -d -- "$work_dir/iso-pending.XXXXXX") || \
+        die "Unable to create private pending ISO directory in [%s]" "$work_dir"
 
     # Keep pacman's package cache isolated to this build.  In particular, do
     # not let fakeroot pacman -Udd reuse or modify the host cache.
@@ -466,29 +466,45 @@ run_build() {
     fi
 
     cd "${work_dir}/archiso/"
-    if sudo "$_mkarchiso" -v -w "$work_dir" -o "$_output_dir" "${work_dir}/archiso/"; then
+    if sudo "$_mkarchiso" -v -w "$work_dir" -o "$_pending_output" "${work_dir}/archiso/"; then
         :
     else
         _mkarchiso_status=$?
         error "mkarchiso failed with status [%s]; refusing to finalize output" "$_mkarchiso_status"
         return "$_mkarchiso_status"
     fi
+    msg2 "Checking Calamares ELF dependencies in the assembled live root"
+    if ! bash "$src_dir/scripts/check-calamares-abi.sh" "$work_dir/x86_64/airootfs"; then
+        error "Calamares ABI check failed; unpublished ISO output remains in [%s]" "$_pending_output"
+        return 1
+    fi
     sudo chown $USER $outFolder
 
     local -a _iso_artifacts=()
     shopt -s nullglob
-    for _iso_candidate in "$_output_dir"/*.iso; do
-        [[ -f "$_iso_candidate" ]] && _iso_artifacts+=("$_iso_candidate")
+    for _iso_candidate in "$_pending_output"/*.iso; do
+        _iso_artifacts+=("$_iso_candidate")
     done
     shopt -u nullglob
     if (( ${#_iso_artifacts[@]} == 0 )); then
-        die "Expected exactly one ISO artifact in [%s], found none" "$_output_dir"
+        die "Expected exactly one ISO artifact in [%s], found none" "$_pending_output"
     fi
     if (( ${#_iso_artifacts[@]} > 1 )); then
-        die "Expected exactly one ISO artifact in [%s], found [%s]" "$_output_dir" "${#_iso_artifacts[@]}"
+        die "Expected exactly one ISO artifact in [%s], found [%s]" "$_pending_output" "${#_iso_artifacts[@]}"
     fi
 
+    _iso_candidate=${_iso_artifacts[0]}
+    [[ -f "$_iso_candidate" && ! -L "$_iso_candidate" ]] || \
+        die "Pending ISO artifact is not a regular file: [%s]" "$_iso_candidate"
+    shopt -s nullglob
+    _preexisting_iso_artifacts=("$_output_dir"/*.iso)
+    shopt -u nullglob
+    (( ${#_preexisting_iso_artifacts[@]} == 0 )) || \
+        die "ISO output appeared during the build; refusing to publish into [%s]" "$_output_dir"
     iso_file=${_iso_artifacts[0]##*/}
+    if ! sudo mv -nT -- "$_iso_candidate" "$_output_dir/$iso_file" || [[ -e "$_iso_candidate" ]]; then
+        die "Unable to publish pending ISO without overwriting [%s]" "$_output_dir/$iso_file"
+    fi
     _iso_stem=${iso_file%.iso}
     cp ${work_dir}/iso/arch/pkglist.x86_64.txt "$_output_dir/${_iso_stem}.pkgs.txt"
 

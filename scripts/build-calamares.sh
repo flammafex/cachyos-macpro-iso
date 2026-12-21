@@ -7,10 +7,12 @@
 # CALAMARES_SOURCE_DIR defaults to ../cachyos-calamares-next relative to this project.
 # Provenance: that checkout is upstream
 # https://github.com/CachyOS/CachyOS-PKGBUILDS (cachyos-calamares, 3.4.2-13)
-# with the single change pkgrel 13 -> 13.1 — a rebuild against boost 1.92,
-# since the repo build predates the 1.92 soname bump. The suffix beats the
-# repo build but yields to any future upstream rebuild, so retire this
-# override once upstream links current boost. The checkout is intentionally
+# with pkgrel 13 -> 13.2 for a rebuild against Boost 1.92 and kpmcore
+# SONAME 14 (26.12.0). The Calamares VCS source is pinned at commit
+# d3d8a9a3931b93c963463b3aa23fc0fd10ed81af instead of floating on cachyos-dev.
+# The suffix sorts above the repo build
+# and below the next upstream integer pkgrel. Retire this override once
+# upstream provides a build linked against both. The checkout is intentionally
 # local-only (not pushed); this note is its provenance record.
 # Run scripts/setup-local-repo.sh and scripts/build-iso.sh next.
 # The source PKGBUILD is copied to an isolated temporary build directory, so
